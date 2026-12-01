@@ -1,0 +1,130 @@
+#%RAML 1.0
+title: Pedidos API
+version: v1
+baseUri: http://localhost:8081/api
+mediaType: application/json
+
+types:
+  Cliente:
+    type: object
+    properties:
+      id?: integer
+      nombre: string
+      email: string
+      ciudad: string
+  Item:
+    type: object
+    properties:
+      producto: string
+      cantidad: integer
+      precioUnitario: number
+  Pedido:
+    type: object
+    properties:
+      id?: integer
+      clienteId: integer
+      estado?:
+        enum: [CREADO, PAGADO, ENVIADO, CANCELADO]
+      fecha?: string
+      total?: number
+      items: Item[]
+  Error:
+    type: object
+    properties:
+      codigo: string
+      mensaje: string
+
+/clientes:
+  get:
+    description: Lista los clientes.
+    responses:
+      200:
+        body:
+          application/json:
+            type: Cliente[]
+  post:
+    description: Crea un cliente.
+    body:
+      application/json:
+        type: Cliente
+        example:
+          nombre: Pedro Pérez
+          email: pedro.perez@example.com
+          ciudad: Bello
+    responses:
+      201:
+        body:
+          application/json:
+            type: Cliente
+  /{id}:
+    uriParameters:
+      id: integer
+    get:
+      description: Consulta un cliente por id.
+      responses:
+        200:
+          body:
+            application/json:
+              type: Cliente
+        404:
+          body:
+            application/json:
+              type: Error
+
+/pedidos:
+  get:
+    description: Lista pedidos con sus items. Responde en XML si se envía Accept application/xml.
+    queryParameters:
+      estado:
+        required: false
+        enum: [CREADO, PAGADO, ENVIADO, CANCELADO]
+    responses:
+      200:
+        body:
+          application/json:
+            type: Pedido[]
+          application/xml:
+  post:
+    description: Crea un pedido. Acepta el cuerpo en JSON o en XML.
+    body:
+      application/json:
+        type: Pedido
+        example:
+          clienteId: 2
+          items:
+            - producto: Audífonos
+              cantidad: 1
+              precioUnitario: 89000
+      application/xml:
+        example: |
+          <pedido>
+            <clienteId>2</clienteId>
+            <items>
+              <item>
+                <producto>Audífonos</producto>
+                <cantidad>1</cantidad>
+                <precioUnitario>89000</precioUnitario>
+              </item>
+            </items>
+          </pedido>
+    responses:
+      201:
+        body:
+          application/json:
+            type: Pedido
+          application/xml:
+  /{id}:
+    uriParameters:
+      id: integer
+    get:
+      description: Consulta un pedido con sus items. Responde en XML si se envía Accept application/xml.
+      responses:
+        200:
+          body:
+            application/json:
+              type: Pedido
+            application/xml:
+        404:
+          body:
+            application/json:
+              type: Error

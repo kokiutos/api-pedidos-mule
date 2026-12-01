@@ -1,0 +1,24 @@
+# Base de datos de demo para la API de pedidos.
+# Uso: desde esta carpeta, `docker compose up -d`
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pedidos-db
+    environment:
+      POSTGRES_DB: pedidos
+      POSTGRES_USER: mule
+      POSTGRES_PASSWORD: mule123   # credenciales solo para demo local
+      TZ: America/Bogota
+      PGTZ: America/Bogota
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - pedidos-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mule -d pedidos"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pedidos-data:

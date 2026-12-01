@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <flow name="listar-clientes">
+        <db:select doc:name="Select clientes" config-ref="Database_Config">
+            <db:sql><![CDATA[SELECT id, nombre, email, ciudad FROM clientes ORDER BY id]]></db:sql>
+        </db:select>
+        <ee:transform doc:name="A JSON">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <flow name="consultar-cliente">
+        <db:select doc:name="Select cliente por id" config-ref="Database_Config">
+            <db:sql><![CDATA[SELECT id, nombre, email, ciudad FROM clientes WHERE id = :id]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ id: vars.id }]]]></db:input-parameters>
+        </db:select>
+        <choice doc:name="¿Existe?">
+            <when expression="#[isEmpty(payload)]">
+                <raise-error doc:name="No encontrado" type="APP:NOT_FOUND" description="#['El cliente ' ++ (vars.id as String) ++ ' no existe']" />
+            </when>
+        </choice>
+        <ee:transform doc:name="A JSON">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload[0]]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+
+    <flow name="crear-cliente">
+        <set-variable doc:name="Guardar cliente" variableName="cliente" value="#[payload]" />
+        <db:insert doc:name="Insert cliente" config-ref="Database_Config" autoGenerateKeys="true">
+            <db:sql><![CDATA[INSERT INTO clientes (nombre, email, ciudad) VALUES (:nombre, :email, :ciudad)]]></db:sql>
+            <db:input-parameters><![CDATA[#[{
+    nombre: vars.cliente.nombre,
+    email: vars.cliente.email,
+    ciudad: vars.cliente.ciudad
+}]]]></db:input-parameters>
+            <db:auto-generated-keys-column-names>
+                <db:auto-generated-keys-column-name value="id" />
+            </db:auto-generated-keys-column-names>
+        </db:insert>
+        <ee:transform doc:name="Respuesta 201">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ id: payload.generatedKeys.id } ++ (vars.cliente - "id")]]></ee:set-payload>
+            </ee:message>
+            <ee:variables>
+                <ee:set-variable variableName="httpStatus"><![CDATA[201]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+    </flow>
+</mule>

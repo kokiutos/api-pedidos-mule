@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd ">
+    <http:listener-config name="pedidos-api-httpListenerConfig">
+        <http:listener-connection host="0.0.0.0" port="${http.port}" />
+    </http:listener-config>
+    <apikit:config name="pedidos-api-config" api="pedidos-api.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus" />
+    <flow name="pedidos-api-main">
+        <http:listener config-ref="pedidos-api-httpListenerConfig" path="/api/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:router config-ref="pedidos-api-config" />
+        <error-handler>
+            <on-error-propagate type="APP:NOT_FOUND">
+                <ee:transform doc:name="Error 404">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "NO_ENCONTRADO", mensaje: error.description }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">404</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APP:BAD_REQUEST">
+                <ee:transform doc:name="Error 400">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "DATOS_INVALIDOS", mensaje: error.description }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">400</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:BAD_REQUEST">
+                <ee:transform doc:name="Error 400">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "DATOS_INVALIDOS", mensaje: error.description }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">400</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_FOUND">
+                <ee:transform doc:name="Error 404">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "RECURSO_NO_EXISTE", mensaje: "El recurso no existe" }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">404</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED">
+                <ee:transform doc:name="Error 405">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "METODO_NO_PERMITIDO", mensaje: "Método no permitido" }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">405</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_ACCEPTABLE">
+                <ee:transform doc:name="Error 406">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "FORMATO_NO_ACEPTADO", mensaje: "Solo se responde en application/json o application/xml" }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">406</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:UNSUPPORTED_MEDIA_TYPE">
+                <ee:transform doc:name="Error 415">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "TIPO_NO_SOPORTADO", mensaje: "Envía el cuerpo en application/json o application/xml" }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">415</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_IMPLEMENTED">
+                <ee:transform doc:name="Error 501">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "NO_IMPLEMENTADO", mensaje: "No implementado" }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">501</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="DB:QUERY_EXECUTION">
+                <ee:transform doc:name="Error 409">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "CONFLICTO", mensaje: "No se pudo guardar: el dato ya existe o viola una regla de la base de datos" }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">409</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="DB:CONNECTIVITY">
+                <ee:transform doc:name="Error 503">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ codigo: "BD_NO_DISPONIBLE", mensaje: "La base de datos no está disponible" }]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">503</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+    <flow name="pedidos-api-console">
+        <http:listener config-ref="pedidos-api-httpListenerConfig" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="pedidos-api-config" />
+        <error-handler>
+            <on-error-propagate type="APIKIT:NOT_FOUND">
+                <ee:transform doc:name="Transform Message">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Resource not found"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">404</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+    <flow name="get:\clientes:pedidos-api-config">
+        <flow-ref doc:name="listar-clientes" name="listar-clientes" />
+    </flow>
+    <flow name="get:\clientes\(id):pedidos-api-config">
+        <set-variable doc:name="id" variableName="id" value="#[attributes.uriParams.id as Number]" />
+        <flow-ref doc:name="consultar-cliente" name="consultar-cliente" />
+    </flow>
+    <flow name="post:\clientes:application\json:pedidos-api-config">
+        <flow-ref doc:name="crear-cliente" name="crear-cliente" />
+    </flow>
+    <flow name="get:\pedidos:pedidos-api-config">
+        <set-variable doc:name="estado" variableName="estado" value="#[attributes.queryParams.estado]" />
+        <set-variable doc:name="formato" variableName="formato" value="#[if (lower(attributes.headers.accept default '') contains 'application/xml') 'xml' else 'json']" />
+        <flow-ref doc:name="listar-pedidos" name="listar-pedidos" />
+    </flow>
+    <flow name="get:\pedidos\(id):pedidos-api-config">
+        <set-variable doc:name="id" variableName="id" value="#[attributes.uriParams.id as Number]" />
+        <set-variable doc:name="formato" variableName="formato" value="#[if (lower(attributes.headers.accept default '') contains 'application/xml') 'xml' else 'json']" />
+        <flow-ref doc:name="consultar-pedido" name="consultar-pedido" />
+    </flow>
+    <flow name="post:\pedidos:application\json:pedidos-api-config">
+        <set-variable doc:name="formato" variableName="formato" value="#[if (lower(attributes.headers.accept default '') contains 'application/xml') 'xml' else 'json']" />
+        <ee:transform doc:name="JSON a modelo interno">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+    clienteId: payload.clienteId,
+    items: (payload.items default []) map {
+        producto: $.producto,
+        cantidad: $.cantidad,
+        precioUnitario: $.precioUnitario
+    }
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        <flow-ref doc:name="crear-pedido" name="crear-pedido" />
+    </flow>
+    <flow name="post:\pedidos:application\xml:pedidos-api-config">
+        <set-variable doc:name="formato" variableName="formato" value="#[if (lower(attributes.headers.accept default '') contains 'application/xml') 'xml' else 'json']" />
+        <ee:transform doc:name="XML a modelo interno">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+    clienteId: payload.pedido.clienteId as Number,
+    items: (payload.pedido.items.*item default []) map {
+        producto: $.producto,
+        cantidad: $.cantidad as Number,
+        precioUnitario: $.precioUnitario as Number
+    }
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+        <flow-ref doc:name="crear-pedido" name="crear-pedido" />
+    </flow>
+</mule>

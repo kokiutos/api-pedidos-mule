@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+    <!-- Lista pedidos (filtro opcional por estado). Espera vars.estado y vars.formato -->
+    <flow name="listar-pedidos">
+        <db:select doc:name="Select pedidos con items" config-ref="Database_Config">
+            <db:sql><![CDATA[SELECT p.id, p.cliente_id, p.estado, p.total,
+       to_char(p.fecha, 'YYYY-MM-DD"T"HH24:MI:SS') AS fecha,
+       i.producto, i.cantidad, i.precio_unitario
+FROM pedidos p
+LEFT JOIN pedido_items i ON i.pedido_id = p.id
+WHERE CAST(:estado AS VARCHAR) IS NULL OR p.estado = CAST(:estado AS VARCHAR)
+ORDER BY p.id, i.id]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ estado: vars.estado }]]]></db:input-parameters>
+        </db:select>
+        <flow-ref doc:name="Agrupar items" name="agrupar-pedidos" />
+        <flow-ref doc:name="Responder JSON o XML" name="responder-lista-pedidos" />
+    </flow>
+
+    <!-- Consulta un pedido. Espera vars.id y vars.formato -->
+    <flow name="consultar-pedido">
+        <db:select doc:name="Select pedido por id" config-ref="Database_Config">
+            <db:sql><![CDATA[SELECT p.id, p.cliente_id, p.estado, p.total,
+       to_char(p.fecha, 'YYYY-MM-DD"T"HH24:MI:SS') AS fecha,
+       i.producto, i.cantidad, i.precio_unitario
+FROM pedidos p
+LEFT JOIN pedido_items i ON i.pedido_id = p.id
+WHERE p.id = :id
+ORDER BY i.id]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ id: vars.id }]]]></db:input-parameters>
+        </db:select>
+        <choice doc:name="¿Existe?">
+            <when expression="#[isEmpty(payload)]">
+                <raise-error doc:name="No encontrado" type="APP:NOT_FOUND" description="#['El pedido ' ++ (vars.id as String) ++ ' no existe']" />
+            </when>
+        </choice>
+        <flow-ref doc:name="Agrupar items" name="agrupar-pedidos" />
+        <choice doc:name="¿XML o JSON?">
+            <when expression="#[vars.formato == 'xml']">
+                <ee:transform doc:name="A XML">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/xml
+var p = payload[0]
+---
+pedido: (p - "items") ++ { items: { (p.items map (i) -> item: i) } }]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <ee:transform doc:name="A JSON">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload[0]]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+
+    <!-- Crea un pedido. Espera el payload normalizado: { clienteId, items: [{producto, cantidad, precioUnitario}] } -->
+    <flow name="crear-pedido">
+        <set-variable doc:name="Guardar pedido" variableName="pedido" value="#[payload]" />
+        <choice doc:name="¿Trae items?">
+            <when expression="#[isEmpty(vars.pedido.items)]">
+                <raise-error doc:name="Sin items" type="APP:BAD_REQUEST" description="El pedido debe tener al menos un item" />
+            </when>
+        </choice>
+        <db:select doc:name="Validar cliente" config-ref="Database_Config">
+            <db:sql><![CDATA[SELECT id FROM clientes WHERE id = :id]]></db:sql>
+            <db:input-parameters><![CDATA[#[{ id: vars.pedido.clienteId }]]]></db:input-parameters>
+        </db:select>
+        <choice doc:name="¿Existe el cliente?">
+            <when expression="#[isEmpty(payload)]">
+                <raise-error doc:name="Cliente no existe" type="APP:NOT_FOUND" description="#['El cliente ' ++ (vars.pedido.clienteId as String) ++ ' no existe']" />
+            </when>
+        </choice>
+        <try doc:name="Transacción" transactionalAction="ALWAYS_BEGIN" transactionType="LOCAL">
+            <db:insert doc:name="Insert pedido" config-ref="Database_Config" autoGenerateKeys="true">
+                <db:sql><![CDATA[INSERT INTO pedidos (cliente_id, total) VALUES (:clienteId, :total)]]></db:sql>
+                <db:input-parameters><![CDATA[#[{
+    clienteId: vars.pedido.clienteId,
+    total: sum(vars.pedido.items map ($.cantidad * $.precioUnitario))
+}]]]></db:input-parameters>
+                <db:auto-generated-keys-column-names>
+                    <db:auto-generated-keys-column-name value="id" />
+                </db:auto-generated-keys-column-names>
+            </db:insert>
+            <set-variable doc:name="Id del pedido" variableName="id" value="#[payload.generatedKeys.id]" />
+            <ee:transform doc:name="Filas de items">
+                <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+vars.pedido.items map {
+    pedidoId: vars.id,
+    producto: $.producto,
+    cantidad: $.cantidad,
+    precioUnitario: $.precioUnitario
+}]]></ee:set-payload>
+                </ee:message>
+            </ee:transform>
+            <db:bulk-insert doc:name="Insert items" config-ref="Database_Config">
+                <db:sql><![CDATA[INSERT INTO pedido_items (pedido_id, producto, cantidad, precio_unitario)
+VALUES (:pedidoId, :producto, :cantidad, :precioUnitario)]]></db:sql>
+            </db:bulk-insert>
+        </try>
+        <flow-ref doc:name="Consultar el pedido creado" name="consultar-pedido" />
+        <set-variable doc:name="Status 201" variableName="httpStatus" value="#[201]" />
+    </flow>
+
+    <!-- Convierte las filas del JOIN (una por item) en pedidos con su lista de items -->
+    <sub-flow name="agrupar-pedidos">
+        <ee:transform doc:name="Agrupar por pedido">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+((payload groupBy ($.id as String)) pluck ((filas) -> {
+    id: filas[0].id,
+    clienteId: filas[0].cliente_id,
+    estado: filas[0].estado,
+    fecha: filas[0].fecha,
+    total: filas[0].total,
+    items: (filas filter ($.producto != null)) map {
+        producto: $.producto,
+        cantidad: $.cantidad,
+        precioUnitario: $.precio_unitario
+    }
+})) orderBy $.id]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </sub-flow>
+
+    <sub-flow name="responder-lista-pedidos">
+        <choice doc:name="¿XML o JSON?">
+            <when expression="#[vars.formato == 'xml']">
+                <ee:transform doc:name="A XML">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/xml
+---
+pedidos: {
+    (payload map (p) -> pedido: (p - "items") ++ { items: { (p.items map (i) -> item: i) } })
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <ee:transform doc:name="A JSON">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </sub-flow>
+</mule>
